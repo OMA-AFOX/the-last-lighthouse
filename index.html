@@ -1,3 +1,34 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>The Last Lighthouse · Arthur Fox</title><meta name="description" content="Guide ships through the reef with one beam. Every ship in the dark drifts towards danger."><link rel="stylesheet" href="style.css"></head>
-<body><main class="game"><header><a href="../">← Experiments</a><span>Coastal rescue</span></header>
-<h1>The Last Lighthouse</h1><p>Guide ships through the reef with one beam. Every ship in the dark drifts towards danger.</p><section><div class="row"><span id="status"></span><button class="go" id="start">Start</button></div><canvas id="art" width="1200" height="960" aria-label="The Last Lighthouse game board"></canvas><p id="note" aria-live="polite"></p></section></main><script type="module" src="main.js"></script></body></html>
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+    <title>The Last Lighthouse</title>
+    <meta name="description" content="You’re a fox with one lamp and a lot of ships. Point the light, keep them off the rocks, and see off the Crow King." />
+    <meta name="theme-color" content="#1b2a6b" />
+    <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <canvas id="stage" aria-label="A red and white lighthouse on a small island, with a fox looking after the lamp and ships sailing in from every side"></canvas>
+    <div id="pops" aria-hidden="true"></div>
+    <a class="home" href="../">← Experiments</a>
+    <button id="sound" type="button">Sound on</button>
+    <div id="hud">
+      <output id="score" aria-label="Score">0</output>
+      <div id="lives" role="img" aria-label="3 lives"><i></i><i></i><i></i></div>
+    </div>
+    <div id="top"><b id="night"></b><span id="bar"><i></i></span></div>
+    <div id="heat" aria-hidden="true"></div>
+    <div id="card" role="status"><b></b><span></span></div>
+    <button id="bright" type="button">Turn it up</button>
+    <section id="panel">
+      <h1 id="title">The Last Lighthouse</h1>
+      <p id="text">Every ship out there is heading for your rocks. Hold the light on one until its ring fills, and it’ll find its way home.</p>
+      <div id="offers"></div>
+      <div id="buttons"><button id="go" type="button">Light the lamp</button><button id="again" type="button" hidden></button></div>
+      <small id="keys">Point with the mouse, a finger or the arrow keys.<br />Hold the button or space to turn the lamp up.</small>
+    </section>
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>

@@ -1,61 +1,104 @@
-import {arcade} from './scores.js'
-import {orbit,challenge,beacon,accuracy} from './rules.js'
-const $=id=>document.getElementById(id),canvas=$('art'),g=canvas.getContext('2d'),start=$('start'),label=$('status'),note=$('note')
-g.scale(2,2)
-const tau=2*Math.PI,point=e=>{let r=canvas.getBoundingClientRect();return [Math.max(0,Math.min(600,Math.round((e.clientX-r.left)*600/r.width))),Math.max(0,Math.min(480,Math.round((e.clientY-r.top)*480/r.height)))]}
-function disk(x,y,r,color){g.fillStyle=color;g.beginPath();g.arc(x,y,r,0,tau);g.fill()}
-function line(x,y,X,Y,c,w=1){g.strokeStyle=c;g.lineWidth=w;g.beginPath();g.moveTo(x,y);g.lineTo(X,Y);g.stroke()}
-function text(s,x,y,size=16,col='white'){g.font='600 '+size+'px system-ui';g.fillStyle=col;g.textAlign='center';g.fillText(s,x,y)}
-function shade(x,y,r,col){const a=g.createRadialGradient(x,y,0,x,y,r);a.addColorStop(0,col);a.addColorStop(1,'transparent');disk(x,y,r,a)}
-let running=false,moves=[]
-async function launch(){
- if(running||start.disabled)return
- start.disabled=true;start.textContent='Starting…'
- const seed=await board.begin()
- moves=[];reset(seed);start.textContent='Playing';running=true
+// The Last Lighthouse: point the lamp, keep the ships off the rocks. The rules are in rules.js, the picture in scene.js.
+import { DT, KIT, NIGHTS, TURNS, watch } from './rules.js';
+import { makeScene } from './scene.js';
+import { arcade } from './scores.js';
+import * as sound from './sound.js';
+
+const $ = (id) => document.getElementById(id), canvas = $('stage'), body = document.body.classList, board = arcade('the-last-lighthouse');
+const load = (k, or) => { try { return JSON.parse(localStorage.getItem(k)) ?? or; } catch { return or; } }, save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode */ } };
+const passing = (k, a, r, quiet, v, id) => ({ id: -id, k, a, r, quiet, v, side: 0, got: 0, need: 1, lit: false, safe: 0, scared: true, fright: 0, age: 0 });
+let best = load('lighthouse-best', 0), s = watch(7), mode = 'title', world = null, last = 0, acc = 0, moves = [], practice = false, had = null, begun = 0;
+let aim = 540, bright = 0, wanted = 540, press = false, turning = 0, sent = '', heard = 0;
+s.ships = [passing('liner', -2.62, 14.5, 1, 0.3, 1), passing('boat', 2.72, 9.6, -1, 0.25, 2), passing('smuggler', -0.42, 13.5, -1, 0.35, 3), passing('dash', -1.3, 22, 1, 1.4, 4)]; // a bit of life behind the title
+try { world = makeScene(canvas); } catch (e) { console.error(e); $('text').textContent = 'This game needs 3D graphics, and this browser has them switched off.'; $('go').hidden = true; }
+const resize = () => world?.resize(innerWidth, innerHeight); addEventListener('resize', resize); resize();
+
+const NIGHT = [
+  ['First watch', 'Hold the light on a ship until its ring fills.'],
+  ['The regatta', 'Speedboats! They come in fast, but only need a flash.'],
+  ['Fog', 'Fog swallows the light. Turn the lamp up to get through it.'],
+  ['The big one', 'Liners need a long look, so start on them early.'],
+  ['False lights', 'His crows are luring ships in. Shine on one to scare it off.'],
+  ['No questions', 'Black sails are smugglers. Leave them in the dark and they’ll pay you for it.'],
+  ['The Crow King', 'He’s come himself. Keep the light on him, and mind the ships.'],
+];
+const nameOf = (n) => NIGHT[n - 1]?.[0] ?? ((n % NIGHTS) ? `Night ${n}` : 'He’s back');
+const art = (d) => `<svg viewBox="0 0 48 48" aria-hidden="true">${d}</svg>`;
+const OFFERS = {
+  lens: ['Bigger lens', 'A wider beam', art('<circle cx="24" cy="24" r="19" fill="#bfe6ff"/><circle cx="24" cy="24" r="12" fill="#7cc4f2"/><circle cx="24" cy="24" r="5" fill="#fff"/><circle cx="24" cy="24" r="19" fill="none" stroke="#1d2a63" stroke-width="3"/>')],
+  gears: ['Oiled gears', 'The lamp swings round faster', art('<path d="M24 4l4 6 7-2 1 7 7 2-2 7 6 4-6 4 2 7-7 1-2 7-7-2-4 6-4-6-7 2-1-7-7-2 2-7-6-4 6-4-2-7 7-1 2-7 7 2z" transform="scale(.94) translate(1.500 -1)" fill="#f0a63c"/><circle cx="24" cy="23" r="8" fill="#fffaf0"/>')],
+  water: ['Cooling pipes', 'Turn it up for longer before it overheats', art('<path d="M24 4c9 12 14 18 14 25a14 14 0 0 1-28 0c0-7 5-13 14-25z" fill="#3fa9e0"/><path d="M17 29a7 7 0 0 0 7 7" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round"/>')],
+  bulb: ['Brighter bulb', 'Ships find their way sooner', art('<path d="M24 5a14 14 0 0 1 8 25v5H16v-5a14 14 0 0 1 8-25z" fill="#ffd45e"/><path d="M17 38h14v3H17zM20 43h8v2h-8z" fill="#1d2a63"/><path d="M20 21l4 5 4-5" fill="none" stroke="#c9761b" stroke-width="3"/>')],
+  horn: ['Foghorn', 'Once a night, blasts ships back from the rocks', art('<path d="M6 19h9l20-11v32L15 29H6z" fill="#e2483d"/><path d="M39 16c4 4 4 12 0 16" fill="none" stroke="#1d2a63" stroke-width="3.500" stroke-linecap="round"/><path d="M15 29l3 12h6l-3-9z" fill="#1d2a63"/>')],
+  twin: ['Second lamp', 'A dimmer beam out of the back', art('<path d="M24 24L46 12v24z" fill="#ffd45e"/><path d="M24 24L2 15v18z" fill="#ffe9a6"/><circle cx="24" cy="24" r="8" fill="#e2483d"/><circle cx="24" cy="24" r="4" fill="#fff3c0"/>')],
+  mend: ['Spare ring', 'Get a life back', art('<circle cx="24" cy="24" r="14" fill="none" stroke="#fff" stroke-width="11"/><circle cx="24" cy="24" r="14" fill="none" stroke="#e2483d" stroke-width="11" stroke-dasharray="11 11"/>')],
+  prize: ['Take the money', '50 points', art('<circle cx="24" cy="24" r="18" fill="#ffc53d"/><circle cx="24" cy="24" r="12" fill="none" stroke="#b06a1c" stroke-width="3"/><path d="M24 17v14M19 24h10" stroke="#b06a1c" stroke-width="3"/>')],
+};
+
+let hide; function card(title, text, time = 5200) { const c = $('card'); c.children[0].textContent = title; c.children[1].textContent = text; c.classList.add('on'); clearTimeout(hide); hide = setTimeout(() => c.classList.remove('on'), time); }
+function pop(text, a, r, kind = '') { const p = world.screen(a, r), n = document.createElement('b'); n.textContent = text; n.className = kind; n.style.left = `${Math.max(76, Math.min(innerWidth - 76, p.x))}px`; n.style.top = `${Math.max(70, Math.min(innerHeight - 40, p.y - 26))}px`; $('pops').append(n); setTimeout(() => n.remove(), 1200); }
+const lives = () => { [...$('lives').children].forEach((i, k) => i.classList.toggle('gone', k >= s.hearts)); $('lives').setAttribute('aria-label', `${s.hearts} ${s.hearts === 1 ? 'life' : 'lives'}`); };
+const set = (m) => { mode = m; for (const k of ['playing', 'dawn', 'over']) body.toggle(k, k === (m === 'play' ? 'playing' : m)); };
+
+function start(from = null) {
+  sound.wake(); board.hide(); practice = Boolean(from); const seed = board.begin(); s = watch(seed, from); world.clear(); moves = []; sent = ''; acc = 0; press = false; bright = 0; wanted = aim = 540; begun = performance.now(); had = { night: s.night, kit: { ...s.kit } }; evening();
 }
-function end(score){
- running=false;start.disabled=false;start.textContent='Play again'
- board.end(score,moves)
- try{let best=Math.max(+(localStorage.getItem(slug)||0),score);localStorage.setItem(slug,best);note.textContent+=' · Best '+best}catch{}
+function evening() {
+  set('play'); $('panel').hidden = true; lives(); $('score').textContent = s.score; $('night').textContent = nameOf(s.night); const n = NIGHT[s.night - 1]; card(n ? n[0] : nameOf(s.night), n ? n[1] : s.plan.king ? 'And this time he’s crosser.' : 'Busier than ever.', 6200); sound.mood(s.plan.king ? 'king' : 'night');
+  if (s.night === 1) setTimeout(() => { if (mode === 'play' && s.night === 1) card('', body.contains('touch') ? 'Hold “Turn it up” for a brighter, narrower beam. Don’t let it overheat.' : 'Hold the mouse button or space for a brighter, narrower beam. Don’t let it overheat.', 7000); }, 9500);
 }
-start.onclick=launch
-function animate(step,draw){
- let then=performance.now(),acc=0
- function frame(t){
-  if(running){acc+=Math.min(100,t-then);while(acc>=1000/30&&running){step();acc-=1000/30}draw()}else acc=0
-  then=t;requestAnimationFrame(frame)
- }
- draw();requestAnimationFrame(frame)
+const words = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+function morning() {
+  const won = s.night === NIGHTS && s.won; set('dawn'); $('card').classList.remove('on'); $('title').textContent = won ? 'He’s gone!' : ['Morning!', 'Kettle’s on', 'Good morning', 'All’s well', 'Sunrise'][s.night % 5]; $('text').textContent = won ? `You saw off the Crow King and brought ${words(s.saved, 'ship')} home. The sea’s yours. Pick something and carry on for as long as you can.` : `${words(s.saved, 'ship')} safely home so far. Pick one thing for the lighthouse.`; $('buttons').hidden = $('keys').hidden = true; $('panel').hidden = false;
+  if (won) { world.party(); save('lighthouse-won', true); } sound.mood('dawn'); $('offers').replaceChildren(...s.offers.map((k, i) => { const b = document.createElement('button'), [name, what, pic] = OFFERS[k], n = s.kit[k] ?? 0; b.type = 'button'; b.innerHTML = `${pic}<b>${name}</b><span>${what}${n ? ` <em>(you have ${n}${KIT[k] > 1 ? ` of ${KIT[k]}` : ''})</em>` : ''}</span>`; b.onclick = () => choose(i); return b; }));
+  setTimeout(() => $('offers').querySelector('button')?.focus({ preventScroll: true, focusVisible: false }), 250); ready = performance.now() + 450;
 }
-const slug='the-last-lighthouse',board=arcade(slug)
-let s=beacon(1),angle=-1570,keys=0
-const help='Aim with your finger, mouse or arrow keys. Hold the beam on a ship until it escapes the outer ring. Three wrecks end your shift.'
-start.textContent='Light the lamp';note.textContent=help
-function reset(seed){s=beacon(seed);angle=-1570;note.textContent=help}
-function aim(e){const [x,y]=point(e);angle=Math.round(Math.atan2(y-240,x-300)*1000)}
-canvas.onpointerdown=canvas.onpointermove=aim
-onkeydown=e=>{if(running&&['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();keys=e.key==='ArrowLeft'?-1:1}};onkeyup=onblur=()=>keys=0
-function step(){
- if(keys){angle+=keys*120;if(angle>3141)angle-=6283;if(angle< -3141)angle+=6283}
- if(!moves.length||moves.at(-1)[1]!==angle)moves.push([s.t,angle])
- s.step(angle)
- if(s.done){note.textContent=(s.lost>=3?'The reef claimed three ships.':'Dawn breaks.')+' You saved '+s.saved+'.';end(s.saved)}
+let ready = 0;
+function choose(i) { if (mode !== 'dawn' || performance.now() < ready) return; moves.push([s.t, 'k', i]); if (!s.pick(i)) return; world.calm(); sound.chosen(); had = { night: s.night, kit: { ...s.kit } }; $('offers').replaceChildren(); evening(); }
+function finish() {
+  const record = !practice && s.score > best; if (record) { best = s.score; save('lighthouse-best', best); } sound.mood('over'); mode = 'ending'; $('card').classList.remove('on');
+  setTimeout(() => { set('over'); $('title').textContent = 'Lights out'; $('text').textContent = `${s.night > 1 ? `You kept the lamp lit until ${s.night <= NIGHTS ? `night ${s.night}, “${nameOf(s.night)}”` : `night ${s.night}`}` : 'The rocks won tonight'}, and brought ${words(s.saved, 'ship')} home for ${s.score} points. ${practice ? 'That was a practice run, so it doesn’t count towards your best.' : record ? 'That’s your best yet!' : `Your best is ${best}.`}`; $('offers').replaceChildren(); $('buttons').hidden = false; $('keys').hidden = true; $('go').textContent = 'Start again'; $('again').hidden = had.night < 2; $('again').textContent = `Practise night ${had.night}`; $('panel').hidden = false; $('go').focus({ preventScroll: true, focusVisible: false }); if (!practice) board.end(s.score, moves); else board.show(); }, 1700);
 }
-function draw(){
- label.textContent=s.saved+' saved · '+s.lost+'/3 lost · '+Math.ceil(90-s.t/30)+'s'
- const sea=g.createRadialGradient(300,240,35,300,240,360);sea.addColorStop(0,'#25707d');sea.addColorStop(1,'#06162c');g.fillStyle=sea;g.fillRect(0,0,600,480)
- for(let i=0;i<420;i++){let x=i*78.32%600,y=(i*i*3.53+s.t*.12)%480;line(x,y,x+8+(i%15),y+1,'#9aded521',1.3)}
- for(let r of [100,150,200,245]){g.strokeStyle=r===245?'#b5fff880':'#a9ebdd27';g.beginPath();g.arc(300,240,r,0,tau);g.stroke()}
- for(let i=0;i<48;i++){let a=i*tau/48,r=72+12*Math.sin(7*i);let x=300+r*Math.cos(a),y=240+r*Math.sin(a);disk(x,y,14,'#a2d6c77a');disk(x,y+2,12,'#122236');disk(x-4,y-2,7,'#425162')}
- g.save();g.translate(300,240);g.rotate(s.a);let light=g.createRadialGradient(0,0,0,0,0,300);light.addColorStop(0,'#fffdd4');light.addColorStop(1,'#ffcd551a');g.fillStyle=light;g.beginPath();g.moveTo(0,0);g.arc(0,0,320,-.237,.237);g.fill();g.restore()
- disk(300,240,44,'#122233');disk(300,240,31,'#e3d8b8');disk(300,240,25,'#b04336');disk(300,240,16,'#ffe679');shade(300,240,58,'#ffca56')
- for(const b of s.ships){
-  g.save();g.translate(300+Math.cos(b.a)*b.r,240+Math.sin(b.a)*b.r);g.rotate(b.a)
-  const color=b.lit?'#9effdf':b.r<148?'#ff795d':'#fff5cb'
-  shade(0,0,29,color);g.fillStyle=color;g.beginPath();g.moveTo(14,0);g.lineTo(4,7);g.lineTo(-12,7);g.lineTo(-12,-7);g.lineTo(4,-7);g.fill();g.fillStyle='#162434';g.fillRect(-6,-4,7,8);g.restore()
- }
- if(!running)text(s.done?s.saved+' ships saved':'Keep the fleet afloat',300,450,20,'#ffedc6')
+
+const HOOT = { boat: 'boat', dash: 'dash', liner: 'liner', smuggler: 'boat' }; let streak = 0, told = {};
+function news(n) {
+  if (n.kind === 'saved') { streak++; sound.saved(streak, HOOT[n.ship]); world.saved(n.a, n.r, n.together); pop(n.together ? `Two at once! +${n.points}` : n.near ? `Close! +${n.points}` : `+${n.points}`, n.a, n.r, n.together || n.near ? 'good' : ''); }
+  if (n.kind === 'wreck') { streak = 0; sound.wreck(); world.wreck(n.a, n.r); pop('Wrecked!', n.a, n.r, 'bad'); lives(); body.add('hurt'); setTimeout(() => body.remove('hurt'), 260); navigator.vibrate?.(140); }
+  if (n.kind === 'slipped') { sound.coins(); pop(`Smugglers paid up +${n.points}`, n.a, Math.min(n.r, 14), 'gold'); } if (n.kind === 'panic') { sound.panic(); pop('You spooked them!', n.a, n.r, 'bad'); }
+  if (n.kind === 'shoo') { sound.caw(); world.feathers(n.a, n.r, 18); pop(`+${n.points}`, n.a, n.r, 'good'); } if (n.kind === 'lure') { sound.lure(); if (!told.lure && s.night > NIGHTS) told.lure = true; } if (n.kind === 'hot') { sound.hot(); const p = world.lamp(); pop('Overheated!', 0, 0.01, 'bad'); void p; } if (n.kind === 'relit') sound.relit();
+  if (n.kind === 'horn') { sound.horn(); world.horn(); pop('Foghorn!', Math.PI / 2, 4, 'gold'); } if (n.kind === 'squawk') { sound.caw(true); world.feathers(n.a, n.r); } if (n.kind === 'king') sound.caw(true); if (n.kind === 'beaten') { sound.won(); world.feathers(n.a, n.r, 80); world.zap(); pop(`+${n.points}`, n.a, n.r, 'gold'); card('Got him!', 'See the last ships home.', 3500); }
+  if (n.kind === 'clean') pop(`Nobody lost +${n.points}`, Math.PI / 2, 5, 'gold'); if (n.kind === 'over') finish();
 }
-if(!running)s.ships=[-.95,1.3,2.85].map(a=>({a,r:189}))
-animate(step,draw)
+if (world) world.onflash = () => sound.thunder();
+
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000 || 0); last = now;
+  if (mode === 'title') { s.a = Math.sin(now / 3400) * 0.55 - 0.1; s.heat = 0; for (const b of s.ships) b.a += (b.quiet * dt * b.v) / b.r; }
+  if (mode === 'play') {
+    if (turning) wanted = (wanted + turning * dt * TURNS * 0.52 + TURNS) % TURNS;
+    for (acc += dt; acc >= DT && mode === 'play'; acc -= DT) {
+      if (s.t % 3 === 0) { aim = Math.floor(wanted) % TURNS; bright = press ? 1 : 0; const k = `${aim},${bright}`; if (k !== sent) { moves.push([s.t, aim, bright]); sent = k; } } // twenty times a second is plenty, and keeps the list short
+      const was = s.score; s.step(aim, bright); for (const n of s.news) news(n); if (s.score !== was) $('score').textContent = s.score; if (s.mode === 'dawn' && !s.over) { sent = ''; setTimeout(() => { if (mode === 'wait') morning(); }, 900); mode = 'wait'; }
+    }
+    const hot = $('heat'), p = world.lamp(); hot.style.left = `${p.x}px`; hot.style.top = `${p.y}px`; hot.style.setProperty('--k', s.heat.toFixed(3)); hot.style.setProperty('--c', s.out > 0 ? '#ff5a4a' : s.heat > 0.7 ? '#ff8a3c' : '#ffd45e'); hot.classList.toggle('on', s.heat > 0.03); $('bright').classList.toggle('hot', s.out > 0); $('bright').classList.toggle('on', press); $('bright').textContent = s.out > 0 ? 'Cooling' : 'Turn it up';
+    $('bar').firstChild.style.transform = `scaleX(${far()})`; sound.lamp(s.out > 0 ? 0 : s.bright ? 1 : 0.35, s.heat); if (s.heat > 0.72 && s.bright && now - heard > 210) { heard = now; sound.tick(s.heat); }
+  } else { $('heat').classList.remove('on'); if (mode !== 'wait') sound.lamp(0, 0); }
+  world?.draw(s, dt, mode === 'wait' ? 'play' : mode === 'ending' ? 'over' : mode, far()); requestAnimationFrame(frame);
+}
+const far = () => (s.plan.king ? (s.king ? s.king.lit / s.king.need : s.won ? 1 : 0) : Math.min(1, s.clock / (s.plan.ships * s.plan.gap * 0.93 + 9)));
+requestAnimationFrame(frame);
+
+// Pointing. The first finger aims, and a second finger or the button turns the lamp up.
+const fingers = new Map(); let mouse = false;
+const point = (e) => { const a = world.aim(e.clientX, e.clientY); if (a !== null) wanted = a; };
+canvas.addEventListener('pointerdown', (e) => { if (mode !== 'play') return; e.preventDefault(); if (e.pointerType === 'mouse') { point(e); mouse = press = true; return; } body.add('touch'); if (!fingers.size) point(e); fingers.set(e.pointerId, fingers.size); press = fingers.size > 1 || held; });
+addEventListener('pointermove', (e) => { if (mode !== 'play') return; if (e.pointerType === 'mouse') { if (e.target === canvas || mouse) point(e); } else if (fingers.get(e.pointerId) === 0) point(e); });
+for (const k of ['pointerup', 'pointercancel']) addEventListener(k, (e) => { if (e.pointerType === 'mouse') { if (mouse) press = mouse = false; } else if (fingers.has(e.pointerId)) { const first = fingers.get(e.pointerId) === 0; fingers.delete(e.pointerId); if (first && fingers.size) fingers.set([...fingers.keys()][0], 0); press = fingers.size > 1 || held; } });
+let held = false; const hold = (on) => (e) => { e.preventDefault(); held = press = on; }; $('bright').addEventListener('pointerdown', hold(true)); for (const k of ['pointerup', 'pointercancel', 'pointerleave']) $('bright').addEventListener(k, hold(false));
+canvas.addEventListener('contextmenu', (e) => e.preventDefault()); if (matchMedia('(pointer: coarse)').matches) body.add('touch');
+addEventListener('keydown', (e) => { const d = { ArrowLeft: -1, KeyA: -1, ArrowRight: 1, KeyD: 1 }[e.code]; if (mode === 'play') { if (d) { e.preventDefault(); if (!turning) wanted = Math.round((s.a / (Math.PI * 2)) * TURNS + TURNS) % TURNS; turning = d; } if (e.code === 'Space') { e.preventDefault(); press = true; } } else if (mode === 'dawn') { const n = { Digit1: 0, Digit2: 1, Digit3: 2 }[e.code]; if (n !== undefined && s.offers[n]) choose(n); else if (d && e.code.startsWith('Arrow')) { const all = [...$('offers').children]; all[(all.indexOf(document.activeElement) + d + all.length) % all.length]?.focus(); } } });
+addEventListener('keyup', (e) => { if (['ArrowLeft', 'KeyA', 'ArrowRight', 'KeyD'].includes(e.code)) turning = 0; if (e.code === 'Space') press = false; });
+addEventListener('blur', () => { press = held = mouse = false; turning = 0; fingers.clear(); });
+$('go').addEventListener('click', () => start()); $('again').addEventListener('click', () => start(had));
+$('sound').addEventListener('click', (e) => { sound.mute(!sound.isMuted()); e.currentTarget.textContent = sound.isMuted() ? 'Sound off' : 'Sound on'; e.currentTarget.blur(); }); if (sound.isMuted()) $('sound').textContent = 'Sound off';
+window.__game = { get s() { return s; }, get mode() { return mode; }, get moves() { return moves; }, world, start, choose, point: (a, b) => { wanted = a; press = Boolean(b); }, begun: () => begun };
