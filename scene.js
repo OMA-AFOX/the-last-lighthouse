@@ -80,10 +80,16 @@ export function makeScene(canvas) {
   }
   const paint = (u, set, k) => { const i = k < 0.5 ? 0 : 1; u.set(set[i]).lerp(tc.set(set[i + 1]), k < 0.5 ? k * 2 : k * 2 - 1); }, blend = (set, k) => { const i = k < 0.5 ? 0 : 1, f = k < 0.5 ? k * 2 : k * 2 - 1; return set[i] + (set[i + 1] - set[i]) * f; };
 
-  let sharp = 1, slow = 0; // drops a step whenever the picture can't keep up
+  // Lowers the sharpness if frames are slow, but only keeps it lower if that made them faster: some screens are simply capped at 30 a second
+  let sharp = 1, took = [], before = null, settled = false;
   const api = {
     /** `ms` is how long the last frame took */
-    pace(ms) { if (document.hidden || ms > 200) return; slow = Math.max(0, slow + (ms > 21 ? 1 : -0.7)); if (slow > 45 && sharp > 0.5) { sharp -= 0.14; slow = 0; api.resize(W, H); } },
+    pace(ms) {
+      if (settled || document.hidden || ms > 200) return; took.push(ms); if (took.length < 70) return;
+      const mid = took.slice(10).sort((x, y) => x - y)[30]; took = [];
+      if (before && mid > before * 0.85) { sharp += 0.2; settled = true; api.resize(W, H); return; }
+      if (mid < 21 || sharp < 0.5) { settled = sharp < 0.5; before = null; return; } before = mid; sharp -= 0.2; api.resize(W, H);
+    },
     resize(w, h) { W = w; H = h; const ratio = Math.min(2, devicePixelRatio || 1, Math.sqrt(2.6e6 / (w * h))) * sharp; renderer.setPixelRatio(ratio); renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); bitU.size.value = h * ratio; rainU.size.value = h * ratio * 1.1; frameUp(); },
     /** Which of the 720 directions a point on the screen is in */
     aim(x, y) { ray.setFromCamera(new Vector2((x / W) * 2 - 1, 1 - (y / H) * 2), camera); const o = ray.ray.origin, d = ray.ray.direction, k = d.y < -0.01 ? -o.y / d.y : 200, px = o.x + d.x * k, pz = o.z + d.z * k; if (Math.hypot(px, pz) < 0.8) return null; return Math.round((Math.atan2(pz, px) / (Math.PI * 2)) * TURNS + TURNS * 2) % TURNS; },
