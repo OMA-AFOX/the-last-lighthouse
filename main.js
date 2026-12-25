@@ -9,7 +9,7 @@ const load = (k, or) => { try { return JSON.parse(localStorage.getItem(k)) ?? or
 const passing = (k, a, r, quiet, v, id) => ({ id: -id, k, a, r, quiet, v, side: 0, got: 0, need: 1, lit: false, safe: 0, scared: true, fright: 0, age: 0 });
 let best = load('lighthouse-best', 0), s = watch(7), mode = 'title', world = null, last = 0, acc = 0, moves = [], practice = false, had = null, begun = 0;
 let aim = 540, bright = 0, wanted = 540, press = false, turning = 0, sent = '', heard = 0;
-s.ships = [passing('liner', -2.62, 14.5, 1, 0.3, 1), passing('boat', 2.72, 9.6, -1, 0.25, 2), passing('smuggler', -0.42, 13.5, -1, 0.35, 3), passing('dash', -1.3, 22, 1, 1.4, 4)]; // a bit of life behind the title
+s.ships = [passing('liner', -2.62, 14.5, 1, 0.3, 1), passing('boat', -2.25, 25, -1, 0.3, 2), passing('smuggler', -0.42, 13.5, -1, 0.35, 3), passing('dash', -1.3, 22, 1, 1.4, 4)]; // a bit of life behind the title
 try { world = makeScene(canvas); } catch (e) { console.error(e); $('text').textContent = 'This game needs 3D graphics, and this browser has them switched off.'; $('go').hidden = true; }
 const resize = () => world?.resize(innerWidth, innerHeight); addEventListener('resize', resize); resize();
 
@@ -72,7 +72,7 @@ function news(n) {
 if (world) world.onflash = () => sound.thunder();
 
 function frame(now) {
-  const dt = Math.min(0.05, (now - last) / 1000 || 0); last = now;
+  const took = now - last, dt = Math.min(0.05, took / 1000 || 0); last = now; if (mode === 'play') world?.pace(took);
   if (mode === 'title') { s.a = Math.sin(now / 3400) * 0.55 - 0.1; s.heat = 0; for (const b of s.ships) b.a += (b.quiet * dt * b.v) / b.r; }
   if (mode === 'play') {
     if (turning) wanted = (wanted + turning * dt * TURNS * 0.52 + TURNS) % TURNS;
