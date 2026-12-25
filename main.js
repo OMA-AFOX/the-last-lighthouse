@@ -1,6 +1,7 @@
 // The Last Lighthouse: point the lamp, keep the ships off the rocks. The rules are in rules.js, the picture in scene.js.
 import { DT, KIT, NIGHTS, TURNS, watch } from './rules.js';
 import { makeScene } from './scene.js';
+import { pausing } from './pause.js';
 import { arcade } from './scores.js';
 import * as sound from './sound.js';
 
@@ -72,7 +73,8 @@ function news(n) {
 if (world) world.onflash = () => sound.thunder();
 
 function frame(now) {
-  const took = now - last, dt = Math.min(0.05, took / 1000 || 0); last = now; if (mode === 'play') world?.pace(took);
+  requestAnimationFrame(frame);
+  const took = now - last, dt = Math.min(0.05, took / 1000 || 0); last = now; if (pause.on) { world?.draw(s, 0, mode, far()); return; } if (mode === 'play') world?.pace(took);
   if (mode === 'title') { s.a = Math.sin(now / 3400) * 0.55 - 0.1; s.heat = 0; for (const b of s.ships) b.a += (b.quiet * dt * b.v) / b.r; }
   if (mode === 'play') {
     if (turning) wanted = (wanted + turning * dt * TURNS * 0.52 + TURNS) % TURNS;
@@ -83,9 +85,10 @@ function frame(now) {
     const hot = $('heat'), p = world.lamp(); hot.style.left = `${p.x}px`; hot.style.top = `${p.y}px`; hot.style.setProperty('--k', s.heat.toFixed(3)); hot.style.setProperty('--c', s.out > 0 ? '#ff5a4a' : s.heat > 0.7 ? '#ff8a3c' : '#ffd45e'); hot.classList.toggle('on', s.heat > 0.03); $('bright').classList.toggle('hot', s.out > 0); $('bright').classList.toggle('on', press); $('bright').textContent = s.out > 0 ? 'Cooling' : 'Turn it up';
     $('bar').firstChild.style.transform = `scaleX(${far()})`; sound.lamp(s.out > 0 ? 0 : s.bright ? 1 : 0.35, s.heat); if (s.heat > 0.72 && s.bright && now - heard > 210) { heard = now; sound.tick(s.heat); }
   } else { $('heat').classList.remove('on'); if (mode !== 'wait') sound.lamp(0, 0); }
-  world?.draw(s, dt, mode === 'wait' ? 'play' : mode === 'ending' ? 'over' : mode, far()); requestAnimationFrame(frame);
+  world?.draw(s, dt, mode === 'wait' ? 'play' : mode === 'ending' ? 'over' : mode, far());
 }
 const far = () => (s.plan.king ? (s.king ? s.king.lit / s.king.need : s.won ? 1 : 0) : Math.min(1, s.clock / (s.plan.ships * s.plan.gap * 0.93 + 9)));
+const pause = pausing({ can: () => mode === 'play', change: () => { press = held = mouse = false; turning = 0; fingers.clear(); } });
 requestAnimationFrame(frame);
 
 // Pointing. The first finger aims, and a second finger or the button turns the lamp up.
